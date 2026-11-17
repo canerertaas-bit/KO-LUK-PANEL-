@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { todayIso } from "../lib/format";
-import { decryptVault, eraseVault, isVaultPayload, readVaultPayload, writeVaultPayload } from "../lib/vault";
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "firebase/auth";
+import { downloadWorkbook } from "../lib/exportExcel";
+import { auth } from "../lib/firebase";
+import { eraseVault, vaultExists } from "../lib/vault";
+import ImportVaultButton from "./ImportVaultButton";
 import { buttonDanger, buttonPrimary, buttonSecondary, Field, inputClass, Modal } from "./ui";
 
-export default function SettingsSheet({ data, onClose, onCommit, onLock, onImported, onErased }) {
+export default function SettingsSheet({ data, email, onClose, onCommit, onSignOut, onImported }) {
   const [brand, setBrand] = useState(data.brandName);
   const [currentPassword, setCurrentPassword] = useState("");
   const [nextPassword, setNextPassword] = useState("");
@@ -17,7 +20,7 @@ export default function SettingsSheet({ data, onClose, onCommit, onLock, onImpor
     event.preventDefault();
     const brandName = brand.trim() || "Koçluk Paneli";
     onCommit((current) => ({ ...current, brandName }));
-    setMessage("Marka adı kaydedildi.");
+    setMessage("Marka adı kaydedildi. Diğer telefonlarda da güncellenir.");
     setError("");
   }
 
@@ -26,51 +29,26 @@ export default function SettingsSheet({ data, onClose, onCommit, onLock, onImpor
     setError("");
     setMessage("");
     if (nextPassword.length < 8) {
-      setError("Yeni parola en az 8 karakter olmalı.");
+      setError("Yeni şifre en az 8 karakter olmalı.");
       return;
     }
     if (nextPassword !== confirmPassword) {
-      setError("Yeni parolalar eşleşmiyor.");
+      setError("Yeni şifreler eşleşmiyor.");
       return;
     }
     setBusy(true);
     try {
-      await onCommit((current) => current);
-      await decryptVault(currentPassword, readVaultPayload());
-      await onCommit((current) => current, nextPassword);
+      const credential = EmailAuthProvider.credential(email, currentPassword);
+      await reauthenticateWithCredential(auth.currentUser, credential);
+      await updatePassword(auth.currentUser, nextPassword);
       setCurrentPassword("");
       setNextPassword("");
       setConfirmPassword("");
-      setMessage("Parola değiştirildi. Yeni parolayı not al.");
+      setMessage("Hesap şifresi değişti. Eşinin telefonunda da bu yeni şifre geçerli.");
     } catch {
-      setError("Mevcut parola hatalı.");
+      setError("Mevcut şifre hatalı veya şifre güncellenemedi.");
     } finally {
       setBusy(false);
-    }
-  }
-
-  function downloadBackup() {
-    const raw = localStorage.getItem("kocluk.vault.v1");
-    if (!raw) return;
-    const blob = new Blob([raw], { type: "application/json" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `kocluk-panel-yedek-${todayIso()}.vault.json`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  }
-
-  async function importBackup(event) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    try {
-      const payload = JSON.parse(await file.text());
-      if (!isVaultPayload(payload)) throw new Error("format");
-      writeVaultPayload(payload);
-      onImported("Yedek yüklendi. Bu yedeğin parolasıyla aç.");
-    } catch {
-      setError("Bu dosya geçerli bir şifreli yedek değil.");
     }
   }
 
@@ -78,7 +56,7 @@ export default function SettingsSheet({ data, onClose, onCommit, onLock, onImpor
     <Modal title="Ayarlar" onClose={onClose}>
       <div className="space-y-8">
         <form className="space-y-3" onSubmit={saveBrand}>
-          <Field label="Marka adı" hint="Panelin başlığında görünür. Yalnızca bu cihazda saklanır.">
+          <Field label="Marka adı" hint="Her iki telefonda da aynı başlık görünür.">
             <input className={inputClass} value={brand} onChange={(event) => setBrand(event.target.value)} />
           </Field>
           <button type="submit" className={buttonPrimary}>
@@ -86,9 +64,37 @@ export default function SettingsSheet({ data, onClose, onCommit, onLock, onImpor
           </button>
         </form>
 
+        <div className="space-y-3 border-t border-line pt-6">
+          <h3 className="font-display text-2xl">Excel yedeği</h3>
+          <p className="text-sm leading-6 text-mist">
+            Danışanlar ve kasa hareketleri tek dosyada, iki sayfa halinde iner. İstediğin zaman bilgisayarına arşivle.
+          </p>
+          <button type="button" className={buttonSecondary} onClick={() => downloadWorkbook(data)}>
+            Tüm Verileri Excel/CSV Olarak İndir
+          </button>
+        </div>
+
+        {vaultExists() ? (
+          <div className="space-y-3 border-t border-line pt-6">
+            <h3 className="font-display text-2xl">Bu cihazdaki eski kasa</h3>
+            <p className="text-sm leading-6 text-mist">
+              Kayıtlar hâlâ bu telefonun hafızasında şifreli duruyor. Aktarım onları silmez; aynı kimlikli kayıtlar
+              ikinci kez çoğalmaz.
+            </p>
+            <ImportVaultButton
+              className={buttonSecondary}
+              onDone={(text) => {
+                setMessage(text);
+                onImported(text);
+              }}
+            />
+          </div>
+        ) : null}
+
         <form className="space-y-3 border-t border-line pt-6" onSubmit={changePassword}>
-          <h3 className="font-display text-2xl">Parolayı değiştir</h3>
-          <Field label="Mevcut parola">
+          <h3 className="font-display text-2xl">Hesap şifresi</h3>
+          <p className="text-sm text-mist">{email}</p>
+          <Field label="Mevcut şifre">
             <input
               className={inputClass}
               type="password"
@@ -97,7 +103,7 @@ export default function SettingsSheet({ data, onClose, onCommit, onLock, onImpor
               onChange={(event) => setCurrentPassword(event.target.value)}
             />
           </Field>
-          <Field label="Yeni parola">
+          <Field label="Yeni şifre">
             <input
               className={inputClass}
               type="password"
@@ -106,7 +112,7 @@ export default function SettingsSheet({ data, onClose, onCommit, onLock, onImpor
               onChange={(event) => setNextPassword(event.target.value)}
             />
           </Field>
-          <Field label="Yeni parolayı tekrarla">
+          <Field label="Yeni şifreyi tekrarla">
             <input
               className={inputClass}
               type="password"
@@ -116,45 +122,36 @@ export default function SettingsSheet({ data, onClose, onCommit, onLock, onImpor
             />
           </Field>
           <button type="submit" className={buttonSecondary} disabled={busy}>
-            {busy ? "Şifreleniyor…" : "Parolayı güncelle"}
+            {busy ? "Güncelleniyor…" : "Şifreyi güncelle"}
           </button>
         </form>
 
         <div className="space-y-3 border-t border-line pt-6">
-          <h3 className="font-display text-2xl">Yedek</h3>
-          <p className="text-sm leading-6 text-mist">
-            İndirilen dosya şifrelidir. Başka bir telefona geçerken önce yedeği indir, yeni cihazda içe aktar,
-            sonra aynı parolayla aç.
-          </p>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <button type="button" className={buttonSecondary} onClick={downloadBackup}>
-              Şifreli yedek indir
-            </button>
-            <label className={`${buttonSecondary} cursor-pointer`}>
-              Yedekten yükle
-              <input className="sr-only" type="file" accept="application/json,.json" onChange={importBackup} />
-            </label>
-          </div>
-        </div>
-
-        <div className="space-y-3 border-t border-line pt-6">
-          <button type="button" className={buttonSecondary} onClick={onLock}>
-            Kasayı kilitle
+          <button type="button" className={buttonSecondary} onClick={onSignOut}>
+            Çıkış yap
           </button>
-          <Field label='Bu cihazdaki kasayı silmek için SIL yaz'>
-            <input className={inputClass} value={eraseText} onChange={(event) => setEraseText(event.target.value)} />
-          </Field>
-          <button
-            type="button"
-            className={buttonDanger}
-            disabled={eraseText !== "SIL"}
-            onClick={() => {
-              eraseVault();
-              onErased();
-            }}
-          >
-            Kasayı bu cihazdan sil
-          </button>
+          {vaultExists() ? (
+            <>
+              <Field label="Yalnızca bu cihazdaki eski şifreli kopyayı silmek için SIL yaz">
+                <input className={inputClass} value={eraseText} onChange={(event) => setEraseText(event.target.value)} />
+              </Field>
+              <p className="text-xs leading-5 text-mist">
+                Buluttaki danışanlara ve kasaya dokunmaz. Aktarımın göründüğünden emin olmadan kullanma.
+              </p>
+              <button
+                type="button"
+                className={buttonDanger}
+                disabled={eraseText !== "SIL"}
+                onClick={() => {
+                  eraseVault();
+                  setEraseText("");
+                  setMessage("Eski şifreli kopya bu cihazdan silindi. Bulut kayıtları duruyor.");
+                }}
+              >
+                Eski kopyayı bu cihazdan sil
+              </button>
+            </>
+          ) : null}
         </div>
         {message ? <p className="text-sm text-good">{message}</p> : null}
         {error ? <p className="text-sm text-bad">{error}</p> : null}

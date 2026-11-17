@@ -1,36 +1,35 @@
 # Koçluk Paneli
 
-Kişisel müşteri ve finans paneli. Kayıtlar sunucuya gitmez; tarayıcıda AES-GCM ile şifrelenir.
+Danışanlar ve kasa hareketleri Firebase Firestore’da ortak koleksiyonlarda durur. Giriş yapmış her cihaz aynı kasayı görür. Bu telefondaki eski şifreli kasa silinmez; girişten sonra buluta kopyalanır.
 
 ## Çalıştırma
 
 ```bash
 npm install
+```
+
+Proje klasöründe `.env` oluştur. Değerler Firebase konsolundaki web uygulaması ayarından gelir:
+
+```
+VITE_FIREBASE_API_KEY=
+VITE_FIREBASE_AUTH_DOMAIN=
+VITE_FIREBASE_PROJECT_ID=
+VITE_FIREBASE_STORAGE_BUCKET=
+VITE_FIREBASE_MESSAGING_SENDER_ID=
+VITE_FIREBASE_APP_ID=
+```
+
+Firestore kuralları `firestore.rules` dosyasındadır. Email/Password girişini Firebase konsolundan aç.
+
+```bash
 npm run dev
 ```
 
 Bilgisayarında aç: http://localhost:5173
 
-## Telefonda
-
-1. Telefon ve bilgisayar aynı Wi-Fi ağında olsun.
-2. `npm run dev` çıktısındaki `Network` adresini telefon tarayıcısında aç.
-3. Windows güvenlik duvarı sorarsa özel ağlara izin ver.
-4. Ana ekrana ekle:
-   - iPhone Safari: Paylaş → Ana Ekrana Ekle
-   - Android Chrome: menü → Uygulamayı yükle / Ana ekrana ekle
-
-Yüklü uygulama ile tarayıcı sekmesi ayrı kasa tutabilir. Parolayı, her gün kullanacağın yerde oluştur. Diğer tarafa geçmek için Ayarlar → Şifreli yedek indir, sonra içe aktar.
-
-Kalıcı yükleme önizlemesi:
+Üretim önizlemesi:
 
 ```bash
 npm run build
 npm run preview
 ```
-
-## Gizlilik
-
-- Parola unutulursa kayıtlar açılamaz. Kurtarma yoktur.
-- Yedeği düzenli indir. Yedek dosyası da şifrelidir.
-- Site verisini silmek kasayı da siler.
