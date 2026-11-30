@@ -25,6 +25,23 @@ export function daysLeft(iso) {
   return Math.round((end.getTime() - today.getTime()) / 86400000);
 }
 
+export function addDays(iso, days) {
+  const date = parseIso(iso);
+  if (!date || !Number.isFinite(days)) return "";
+  date.setDate(date.getDate() + days);
+  return toIso(date);
+}
+
+export function addCalendarMonths(iso, months) {
+  const date = parseIso(iso);
+  if (!date || !Number.isInteger(months)) return "";
+  const day = date.getDate();
+  const target = new Date(date.getFullYear(), date.getMonth() + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(day, lastDay));
+  return toIso(target);
+}
+
 export function monthRange(offset = 0) {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth() + offset, 1);

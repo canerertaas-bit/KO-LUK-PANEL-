@@ -93,9 +93,42 @@ export async function decryptVault(password, payload) {
   return normalizeData(JSON.parse(decoder.decode(plain)));
 }
 
+function normalizeStatus(status) {
+  if (status === "passive" || status === "frozen") return status;
+  return "active";
+}
+
+function normalizeHistoryItem(item) {
+  if (!item || typeof item !== "object") return null;
+  if (!["lesson", "renew", "freeze", "resume"].includes(item.kind)) return null;
+  const date = String(item.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const note = String(item.note || "");
+  const createdAt = String(item.createdAt || "");
+  const months = Number(item.months);
+  const daysLeft = Number(item.daysLeft);
+  return {
+    id: String(item.id || `${item.kind}:${date}:${createdAt}:${note}`),
+    kind: item.kind,
+    date,
+    note,
+    createdAt,
+    endDate: item.endDate ? String(item.endDate) : "",
+    fromEnd: item.fromEnd ? String(item.fromEnd) : "",
+    months: Number.isInteger(months) ? months : null,
+    daysLeft: Number.isFinite(daysLeft) ? daysLeft : null,
+  };
+}
+
+function normalizeHistory(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map(normalizeHistoryItem).filter(Boolean);
+}
+
 function normalizeClient(client) {
   if (!client || typeof client.id !== "string" || typeof client.name !== "string") return null;
   if (client.group !== "online" && client.group !== "private") return null;
+  const status = normalizeStatus(client.status);
   const base = {
     id: client.id,
     group: client.group,
@@ -103,14 +136,18 @@ function normalizeClient(client) {
     packageName: String(client.packageName || ""),
     phone: String(client.phone || ""),
     note: String(client.note || ""),
-    status: client.status === "passive" ? "passive" : "active",
+    status,
     createdAt: String(client.createdAt || new Date().toISOString()),
+    history: normalizeHistory(client.history),
   };
   if (client.group === "online") {
+    const frozenDays = Number(client.frozenDaysLeft);
     return {
       ...base,
       startDate: String(client.startDate || ""),
       endDate: String(client.endDate || ""),
+      frozenAt: status === "frozen" ? String(client.frozenAt || "") : "",
+      frozenDaysLeft: status === "frozen" && Number.isFinite(frozenDays) ? Math.max(0, Math.round(frozenDays)) : null,
     };
   }
   const total = Math.max(0, Number(client.totalLessons) || 0);

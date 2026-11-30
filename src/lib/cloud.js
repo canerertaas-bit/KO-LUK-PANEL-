@@ -6,6 +6,20 @@ const CLIENTS = "clients";
 const TRANSACTIONS = "transactions";
 const BRAND_DOC = ["meta", "brand"];
 
+function historyToData(history) {
+  return (history || []).map((item) => ({
+    id: item.id,
+    kind: item.kind,
+    date: item.date,
+    note: item.note || "",
+    createdAt: item.createdAt || "",
+    endDate: item.endDate || "",
+    fromEnd: item.fromEnd || "",
+    months: item.months ?? null,
+    daysLeft: item.daysLeft ?? null,
+  }));
+}
+
 function clientToData(client) {
   return {
     group: client.group,
@@ -18,6 +32,9 @@ function clientToData(client) {
     endDate: client.group === "online" ? client.endDate || "" : "",
     totalLessons: client.group === "private" ? client.totalLessons : null,
     remainingLessons: client.group === "private" ? client.remainingLessons : null,
+    history: historyToData(client.history),
+    frozenAt: client.group === "online" && client.status === "frozen" ? client.frozenAt || "" : "",
+    frozenDaysLeft: client.group === "online" && client.status === "frozen" ? client.frozenDaysLeft : null,
     createdAt: client.createdAt || new Date().toISOString(),
   };
 }
@@ -43,23 +60,25 @@ function rowToTransaction(id, data) {
 }
 
 function clientSignature(client) {
-  if (client.group === "online") {
-    return JSON.stringify({
-      name: client.name,
-      packageName: client.packageName,
-      phone: client.phone || "",
-      note: client.note || "",
-      status: client.status,
-      startDate: client.startDate || "",
-      endDate: client.endDate || "",
-    });
-  }
-  return JSON.stringify({
+  const shared = {
     name: client.name,
     packageName: client.packageName,
     phone: client.phone || "",
     note: client.note || "",
     status: client.status,
+    history: client.history || [],
+  };
+  if (client.group === "online") {
+    return JSON.stringify({
+      ...shared,
+      startDate: client.startDate || "",
+      endDate: client.endDate || "",
+      frozenAt: client.frozenAt || "",
+      frozenDaysLeft: client.frozenDaysLeft ?? null,
+    });
+  }
+  return JSON.stringify({
+    ...shared,
     totalLessons: client.totalLessons,
     remainingLessons: client.remainingLessons,
   });
